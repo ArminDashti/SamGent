@@ -32,12 +32,6 @@ object SyncEngine {
         } else {
             JSONArray()
         }
-        val calls = if (forceAll || prefs.isDue("calls", now)) {
-            collected += "calls"
-            Collectors.collectCalls(context)
-        } else {
-            JSONArray()
-        }
         val gps = if (forceAll || prefs.isDue("gps", now)) {
             collected += "gps"
             TelemetryCollectors.collectGps(context)
@@ -82,7 +76,6 @@ object SyncEngine {
 
         val empty =
             sms.length() == 0 &&
-                calls.length() == 0 &&
                 gps.length() == 0 &&
                 networkSignal.length() == 0 &&
                 networkType.length() == 0 &&
@@ -97,7 +90,6 @@ object SyncEngine {
 
         val result = api.ingest(
             sms = sms,
-            calls = calls,
             gps = gps,
             networkSignal = networkSignal,
             networkType = networkType,

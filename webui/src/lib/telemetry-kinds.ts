@@ -1,10 +1,12 @@
 export const TELEMETRY_KINDS = [
-  { slug: 'gps', apiKind: 'gps', label: 'GPS' },
-  { slug: 'network-signal', apiKind: 'network_signal', label: 'Network signal' },
-  { slug: 'network-type', apiKind: 'network_type', label: 'Network type' },
-  { slug: 'battery', apiKind: 'battery', label: 'Battery' },
-  { slug: 'wifi', apiKind: 'wifi', label: 'Wi‑Fi' },
-  { slug: 'public-ip', apiKind: 'public_ip', label: 'Public IP' },
+  { slug: 'gps', apiKind: 'gps', summaryKinds: ['gps'], label: 'GPS' },
+  {
+    slug: 'data',
+    apiKind: 'network_signal',
+    summaryKinds: ['network_signal', 'network_type', 'battery', 'wifi'],
+    label: 'Data',
+  },
+  { slug: 'ips', apiKind: 'public_ip', summaryKinds: ['public_ip'], label: 'IPs' },
 ] as const
 
 export type TelemetrySlug = (typeof TELEMETRY_KINDS)[number]['slug']
@@ -15,6 +17,6 @@ export function apiKindFromSlug(slug: string | undefined): string | null {
 }
 
 export function slugFromApiKind(kind: string): string {
-  const row = TELEMETRY_KINDS.find((k) => k.apiKind === kind)
+  const row = TELEMETRY_KINDS.find((k) => k.summaryKinds.some((summaryKind) => summaryKind === kind))
   return row?.slug ?? kind
 }

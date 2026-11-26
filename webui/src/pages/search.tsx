@@ -32,7 +32,7 @@ export function SearchPage() {
       <form onSubmit={onSearch} className="flex flex-col gap-2 sm:flex-row">
         <Input
           aria-label="Global search"
-          placeholder="Search SMS, calls, entities"
+          placeholder="Search SMS and entities"
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
@@ -42,7 +42,7 @@ export function SearchPage() {
       </form>
       {error ? <p className="text-destructive">{error}</p> : null}
       {result ? (
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="grid gap-4 md:grid-cols-2">
           <Card>
             <CardHeader>
               <CardTitle>SMS ({result.sms.length})</CardTitle>
@@ -55,25 +55,6 @@ export function SearchPage() {
                   <div key={s.id} className="rounded-md border border-border/60 p-2">
                     <div className="font-medium">{s.address}</div>
                     <div className="line-clamp-2 text-muted-foreground">{s.body}</div>
-                  </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>Calls ({result.calls.length})</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2 text-sm">
-              {result.calls.length === 0 ? (
-                <p className="text-muted-foreground">None</p>
-              ) : (
-                result.calls.map((c) => (
-                  <div key={c.id} className="rounded-md border border-border/60 p-2">
-                    <div className="font-mono">{c.number}</div>
-                    <div className="text-muted-foreground">
-                      {c.type} · {c.calledAt}
-                    </div>
                   </div>
                 ))
               )}

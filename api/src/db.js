@@ -5,7 +5,6 @@ import bcrypt from 'bcryptjs'
 
 export const DEFAULT_INTERVALS = {
   sms: 900,
-  calls: 900,
   gps: 300,
   networkSignal: 300,
   networkType: 300,
@@ -49,25 +48,14 @@ function migrate(db) {
       device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
       provider_msg_id TEXT NOT NULL,
       address TEXT NOT NULL,
+      name TEXT,
       body TEXT NOT NULL,
+      flag TEXT NOT NULL DEFAULT 'plain',
       direction TEXT NOT NULL DEFAULT 'inbox',
       received_at TEXT NOT NULL,
       raw_json TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE(device_id, provider_msg_id)
-    );
-
-    CREATE TABLE IF NOT EXISTS call_logs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
-      fingerprint TEXT NOT NULL,
-      number TEXT NOT NULL,
-      name TEXT,
-      type TEXT NOT NULL,
-      duration_sec INTEGER NOT NULL DEFAULT 0,
-      called_at TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT (datetime('now')),
-      UNIQUE(device_id, fingerprint)
     );
 
     CREATE TABLE IF NOT EXISTS parsed_entities (
@@ -104,13 +92,46 @@ function migrate(db) {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS llm_provider (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      kind TEXT NOT NULL DEFAULT 'opencode-go',
+      base_url TEXT NOT NULL DEFAULT 'https://opencode.ai/zen/go/v1',
+      model TEXT NOT NULL DEFAULT '',
+      api_key TEXT NOT NULL DEFAULT '',
+      enabled INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE INDEX IF NOT EXISTS idx_sms_received ON sms_messages(received_at DESC);
     CREATE INDEX IF NOT EXISTS idx_sms_address ON sms_messages(address);
-    CREATE INDEX IF NOT EXISTS idx_calls_called ON call_logs(called_at DESC);
     CREATE INDEX IF NOT EXISTS idx_entities_type ON parsed_entities(type);
     CREATE INDEX IF NOT EXISTS idx_entities_value ON parsed_entities(value);
     CREATE INDEX IF NOT EXISTS idx_telemetry_lookup ON device_telemetry(device_id, kind, recorded_at DESC);
   `)
+
+  db.exec('DROP INDEX IF EXISTS idx_calls_called')
+  db.exec('DROP TABLE IF EXISTS call_logs')
+
+  const smsCols = db.prepare(`PRAGMA table_info(sms_messages)`).all().map((c) => c.name)
+  if (!smsCols.includes('name')) {
+    db.exec(`ALTER TABLE sms_messages ADD COLUMN name TEXT`)
+  }
+  if (!smsCols.includes('flag')) {
+    db.exec(`ALTER TABLE sms_messages ADD COLUMN flag TEXT NOT NULL DEFAULT 'plain'`)
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_sms_flag ON sms_messages(flag)')
+  db.exec(`
+    UPDATE sms_messages
+    SET flag = CASE
+      WHEN EXISTS (SELECT 1 FROM parsed_entities WHERE sms_id = sms_messages.id AND type = 'otp') THEN 'otp'
+      WHEN EXISTS (SELECT 1 FROM parsed_entities WHERE sms_id = sms_messages.id AND type = 'amount') THEN 'money'
+      WHEN EXISTS (SELECT 1 FROM parsed_entities WHERE sms_id = sms_messages.id AND type = 'url') THEN 'link'
+      ELSE 'plain'
+    END
+    WHERE flag = 'plain'
+      AND EXISTS (SELECT 1 FROM parsed_entities WHERE sms_id = sms_messages.id)
+  `)
+  db.prepare('INSERT OR IGNORE INTO llm_provider (id) VALUES (1)').run()
 
   const deviceCols = db.prepare(`PRAGMA table_info(devices)`).all().map((c) => c.name)
   if (!deviceCols.includes('os_version')) {
@@ -121,6 +142,52 @@ function migrate(db) {
   for (const d of devices) {
     ensureDeviceIntervals(db, d.id)
   }
+}
+
+export function purgeOldDataTelemetry(db) {
+  const timeZone = process.env.RETENTION_TZ || 'Asia/Tehran'
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  })
+  const today = Object.fromEntries(
+    formatter.formatToParts(new Date()).map((part) => [part.type, part.value]),
+  )
+  const yesterdayMs = Date.UTC(Number(today.year), Number(today.month) - 1, Number(today.day)) - 86400000
+  const yesterday = new Date(yesterdayMs)
+  const localMidnight = Date.UTC(
+    yesterday.getUTCFullYear(),
+    yesterday.getUTCMonth(),
+    yesterday.getUTCDate(),
+  )
+  let cutoffMs = localMidnight
+  for (let i = 0; i < 3; i += 1) {
+    const localParts = Object.fromEntries(
+      formatter.formatToParts(new Date(cutoffMs)).map((part) => [part.type, part.value]),
+    )
+    const representedMs = Date.UTC(
+      Number(localParts.year),
+      Number(localParts.month) - 1,
+      Number(localParts.day),
+      Number(localParts.hour),
+      Number(localParts.minute),
+      Number(localParts.second),
+    )
+    cutoffMs = localMidnight - (representedMs - cutoffMs)
+  }
+  const cutoff = new Date(cutoffMs).toISOString()
+  const result = db.prepare(`
+    DELETE FROM device_telemetry
+    WHERE kind IN ('network_signal', 'network_type', 'battery', 'wifi')
+      AND recorded_at < ?
+  `).run(cutoff)
+  return result.changes
 }
 
 export function ensureDeviceIntervals(db, deviceId) {
@@ -138,7 +205,6 @@ export function rowToIntervals(row) {
   if (!row) return null
   return {
     sms: row.sms,
-    calls: row.calls,
     gps: row.gps,
     networkSignal: row.network_signal,
     networkType: row.network_type,
@@ -180,13 +246,12 @@ export function putIntervals(db, deviceId, intervals, updatedBy) {
   ensureDeviceIntervals(db, deviceId)
   db.prepare(
     `UPDATE device_intervals SET
-      sms = ?, calls = ?, gps = ?, network_signal = ?, network_type = ?,
+      sms = ?, calls = 900, gps = ?, network_signal = ?, network_type = ?,
       battery = ?, wifi_signal = ?, wifi_ssid = ?, public_ip = ?,
       updated_at = datetime('now'), updated_by = ?
      WHERE device_id = ?`,
   ).run(
     intervals.sms,
-    intervals.calls,
     intervals.gps,
     intervals.networkSignal,
     intervals.networkType,
