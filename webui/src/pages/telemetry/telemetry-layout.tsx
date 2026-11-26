@@ -6,7 +6,7 @@ export function TelemetryLayout() {
     <div>
       <PageHeader
         title="Telemetry"
-        description="Sensor samples uploaded from phones. Pick a channel below and a time range on each page."
+        description="GPS locations, network and battery readings, and public IP history from enrolled phones."
       />
       <Outlet />
     </div>

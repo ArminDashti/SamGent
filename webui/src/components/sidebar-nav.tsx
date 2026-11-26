@@ -3,7 +3,6 @@ import {
   Activity,
   LayoutDashboard,
   MessageSquare,
-  Phone,
   Settings,
   Smartphone,
 } from 'lucide-react'
@@ -14,7 +13,6 @@ const mainLinks = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/devices', label: 'Devices', icon: Smartphone },
   { to: '/sms', label: 'SMS', icon: MessageSquare },
-  { to: '/calls', label: 'Calls', icon: Phone },
 ] as const
 
 type SidebarNavProps = {

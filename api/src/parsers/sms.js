@@ -56,3 +56,10 @@ export function parseSms(sms) {
 
   return entities
 }
+
+export function flagForEntities(entities) {
+  if (entities.some((entity) => entity.type === 'otp')) return 'otp'
+  if (entities.some((entity) => entity.type === 'amount')) return 'money'
+  if (entities.some((entity) => entity.type === 'url')) return 'link'
+  return 'plain'
+}

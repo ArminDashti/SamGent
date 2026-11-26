@@ -41,7 +41,6 @@ export function DashboardPage() {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Devices" value={deviceCount} to="/devices" />
         <StatCard label="SMS rows" value={summary?.sms ?? '—'} to="/sms" />
-        <StatCard label="Call rows" value={summary?.calls ?? '—'} to="/calls" />
         <StatCard label="Telemetry rows" value={telemetryTotal || '—'} to="/telemetry/gps" />
       </div>
       {summary ? (
@@ -56,7 +55,9 @@ export function DashboardPage() {
               >
                 <span className="text-foreground">{k.label}</span>
                 <span className="ml-2 font-mono text-muted-foreground">
-                  {(summary.telemetry[k.apiKind] ?? 0).toLocaleString()}
+                  {k.summaryKinds
+                    .reduce((total, kind) => total + (summary.telemetry[kind] ?? 0), 0)
+                    .toLocaleString()}
                 </span>
               </Link>
             ))}

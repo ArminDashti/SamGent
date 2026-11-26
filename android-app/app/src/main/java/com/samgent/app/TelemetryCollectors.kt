@@ -65,6 +65,7 @@ object TelemetryCollectors {
                 JSONObject()
                     .put("simSlot", sim.slot)
                     .put("subscriptionId", sim.subId)
+                    .put("networkType", networkTypeLabel(tm))
                     .put("dbm", dbm)
                     .put("recordedAt", nowIso()),
             )

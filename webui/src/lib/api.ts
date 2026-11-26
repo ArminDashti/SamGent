@@ -24,7 +24,6 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export type DeviceIntervals = {
   sms: number
-  calls: number
   gps: number
   networkSignal: number
   networkType: number
@@ -38,7 +37,6 @@ export type DeviceIntervals = {
 
 export const INTERVAL_FIELDS: Array<{ key: keyof Omit<DeviceIntervals, 'updatedAt' | 'updatedBy'>; label: string }> = [
   { key: 'sms', label: 'SMS' },
-  { key: 'calls', label: 'Calls' },
   { key: 'gps', label: 'GPS' },
   { key: 'networkSignal', label: 'Network signal' },
   { key: 'networkType', label: 'Network type' },
@@ -89,13 +87,13 @@ export const api = {
     const s = q.toString()
     return request<{
       sms: number
-      calls: number
       telemetry: Record<string, number>
     }>(`/v1/summary${s ? `?${s}` : ''}`)
   },
   telemetry: (params?: {
     deviceId?: string
     kind?: string
+    kinds?: string[]
     from?: string
     to?: string
     limit?: number
@@ -104,6 +102,7 @@ export const api = {
     q.set('limit', String(params?.limit ?? 500))
     if (params?.deviceId) q.set('deviceId', params.deviceId)
     if (params?.kind) q.set('kind', params.kind)
+    if (params?.kinds?.length) q.set('kinds', params.kinds.join(','))
     if (params?.from) q.set('from', params.from)
     if (params?.to) q.set('to', params.to)
     const s = q.toString()
@@ -118,10 +117,12 @@ export const api = {
       }>
     >(`/v1/telemetry${s ? `?${s}` : ''}`)
   },
-  sms: (params?: { deviceId?: string; q?: string; limit?: number }) => {
+  sms: (params?: { deviceId?: string; from?: string; to?: string; q?: string; limit?: number }) => {
     const q = new URLSearchParams()
     q.set('limit', String(params?.limit ?? 500))
     if (params?.deviceId) q.set('deviceId', params.deviceId)
+    if (params?.from) q.set('from', params.from)
+    if (params?.to) q.set('to', params.to)
     if (params?.q) q.set('q', params.q)
     const s = q.toString()
     return request<
@@ -129,68 +130,14 @@ export const api = {
         id: number
         deviceId: number
         deviceLabel: string
+        name: string | null
         address: string
         body: string
+        flag: 'otp' | 'money' | 'link' | 'plain'
         direction: string
         receivedAt: string
       }>
     >(`/v1/sms${s ? `?${s}` : ''}`)
-  },
-  smsContacts: (params?: { deviceId?: string; from?: string; to?: string; q?: string; limit?: number }) => {
-    const q = new URLSearchParams()
-    q.set('limit', String(params?.limit ?? 200))
-    if (params?.deviceId) q.set('deviceId', params.deviceId)
-    if (params?.from) q.set('from', params.from)
-    if (params?.to) q.set('to', params.to)
-    if (params?.q) q.set('q', params.q)
-    const s = q.toString()
-    return request<
-      Array<{
-        contact: string
-        phone: string
-        sent: number
-        receive: number
-        updatedAt: string
-      }>
-    >(`/v1/sms/contacts${s ? `?${s}` : ''}`)
-  },
-  calls: (params?: { deviceId?: string; q?: string; limit?: number }) => {
-    const q = new URLSearchParams()
-    q.set('limit', String(params?.limit ?? 500))
-    if (params?.deviceId) q.set('deviceId', params.deviceId)
-    if (params?.q) q.set('q', params.q)
-    const s = q.toString()
-    return request<
-      Array<{
-        id: number
-        deviceId: number
-        deviceLabel: string
-        number: string
-        name: string | null
-        type: string
-        durationSec: number
-        calledAt: string
-      }>
-    >(`/v1/calls${s ? `?${s}` : ''}`)
-  },
-  callContacts: (params?: { deviceId?: string; from?: string; to?: string; q?: string; limit?: number }) => {
-    const q = new URLSearchParams()
-    q.set('limit', String(params?.limit ?? 200))
-    if (params?.deviceId) q.set('deviceId', params.deviceId)
-    if (params?.from) q.set('from', params.from)
-    if (params?.to) q.set('to', params.to)
-    if (params?.q) q.set('q', params.q)
-    const s = q.toString()
-    return request<
-      Array<{
-        contact: string
-        number: string
-        sent: number
-        receive: number
-        totalDurationSec: number
-        updatedAt: string
-      }>
-    >(`/v1/calls/contacts${s ? `?${s}` : ''}`)
   },
   entities: (params?: { type?: string; q?: string }) => {
     const q = new URLSearchParams()
@@ -214,7 +161,40 @@ export const api = {
   search: (q: string) =>
     request<{
       sms: Array<{ id: number; address: string; body: string; receivedAt: string }>
-      calls: Array<{ id: number; number: string; name: string | null; type: string; calledAt: string }>
       entities: Array<{ id: number; type: string; value: string; smsId: number }>
     }>(`/v1/search?q=${encodeURIComponent(q)}`),
+  getProvider: () => request<ProviderSettings>('/v1/provider'),
+  putProvider: (body: ProviderSettingsUpdate) =>
+    request<ProviderSettings>('/v1/provider', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  postProviderTest: () =>
+    request<ProviderTestResult>('/v1/provider/test', {
+      method: 'POST',
+    }),
+}
+
+export type ProviderSettings = {
+  kind: string
+  baseUrl: string
+  model: string
+  enabled: boolean
+  updatedAt: string | null
+  hasKey: boolean
+  keyPreview: string | null
+}
+
+export type ProviderSettingsUpdate = {
+  baseUrl: string
+  model: string
+  apiKey?: string
+  enabled: boolean
+}
+
+export type ProviderTestResult = {
+  ok: boolean
+  status?: number
+  reply?: string
+  error?: string
 }

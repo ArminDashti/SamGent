@@ -19,7 +19,7 @@ class SyncWorker(appContext: Context, params: WorkerParameters) : CoroutineWorke
             val res = SyncEngine.run(applicationContext, prefs, forceAll = forceAll)
             if (!res.optBoolean("skipped", false)) {
                 prefs.lastSyncStatus =
-                    "OK sms=${res.optInt("smsInserted")} calls=${res.optInt("callsInserted")} " +
+                    "OK sms=${res.optInt("smsInserted")} " +
                         "gps=${res.optInt("gpsInserted")} bat=${res.optInt("batteryInserted")} · ${System.currentTimeMillis()}"
             }
             // Schedule next only after success — REPLACE + Result.retry() cancels the retry.

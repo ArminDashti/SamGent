@@ -40,11 +40,13 @@ class MainActivity : AppCompatActivity() {
         binding.apiKey.setText(prefs.apiKey.orEmpty())
         buildIntervalFields()
         refreshStatus()
+        loadProviderStatus()
 
         binding.btnSave.setOnClickListener { saveConnection() }
         binding.btnPermissions.setOnClickListener { requestPerms() }
         binding.btnSync.setOnClickListener { syncNow() }
         binding.btnSaveIntervals.setOnClickListener { saveIntervals() }
+        binding.btnProviderTest.setOnClickListener { testProvider() }
 
         WifiMonitor.ensureRegistered(this)
         SyncWorker.schedule(this, prefs)
@@ -55,9 +57,10 @@ class MainActivity : AppCompatActivity() {
                         SyncEngine.pullConfig(prefs, ApiClient(prefs))
                     } catch (_: Exception) {
                     }
-                }
-                fillIntervalFields()
             }
+            fillIntervalFields()
+            loadProviderStatus()
+        }
         }
     }
 
@@ -102,6 +105,59 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun loadProviderStatus() {
+        if (prefs.apiKey.isNullOrBlank() || prefs.serverUrl.isBlank()) {
+            binding.providerStatus.text = "Provider: not configured"
+            return
+        }
+        binding.providerStatus.text = "Provider: loading…"
+        lifecycleScope.launch {
+            val provider = try {
+                withContext(Dispatchers.IO) { ApiClient(prefs).getProvider() }
+            } catch (_: Exception) {
+                null
+            }
+            binding.providerStatus.text = provider?.let(::providerStatusText) ?: "Provider: unavailable"
+        }
+    }
+
+    private fun providerStatusText(provider: org.json.JSONObject): String {
+        val baseUrl = provider.optString("baseUrl").trim()
+        val hasKey = provider.optBoolean("hasKey")
+        if (baseUrl.isBlank() || !hasKey) return "Provider: not configured"
+        val kind = provider.optString("kind").ifBlank { "Provider" }
+        val model = provider.optString("model").ifBlank { "unknown" }
+        val enabled = if (provider.optBoolean("enabled")) "enabled" else "disabled"
+        return "Provider: $kind · $baseUrl · $enabled · model $model · key configured"
+    }
+
+    private fun testProvider() {
+        if (prefs.apiKey.isNullOrBlank() || prefs.serverUrl.isBlank()) {
+            showProviderTestResult("Provider FAIL: not configured")
+            return
+        }
+        binding.status.text = "Testing provider…"
+        lifecycleScope.launch {
+            val message = try {
+                val result = withContext(Dispatchers.IO) { ApiClient(prefs).testProvider() }
+                if (result.optBoolean("ok")) {
+                    "Provider OK: ${result.optString("reply")}"
+                } else {
+                    "Provider FAIL: ${result.optString("error").ifBlank { "unknown error" }}"
+                }
+            } catch (e: Exception) {
+                "Provider FAIL: ${e.message?.ifBlank { "unknown error" } ?: "unknown error"}"
+            }
+            showProviderTestResult(message)
+        }
+    }
+
+    private fun showProviderTestResult(message: String) {
+        prefs.lastSyncStatus = message
+        refreshStatus()
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
     private fun saveConnection() {
         val url = binding.serverUrl.text?.toString()?.trim().orEmpty()
         val key = binding.apiKey.text?.toString()?.trim().orEmpty()
@@ -123,6 +179,7 @@ class MainActivity : AppCompatActivity() {
             }
             fillIntervalFields()
             refreshStatus()
+            loadProviderStatus()
         }
         Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
     }
@@ -161,7 +218,7 @@ class MainActivity : AppCompatActivity() {
         val needed = mutableListOf(
             Manifest.permission.READ_SMS,
             Manifest.permission.RECEIVE_SMS,
-            Manifest.permission.READ_CALL_LOG,
+            Manifest.permission.READ_CONTACTS,
             Manifest.permission.READ_PHONE_STATE,
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION,
@@ -194,7 +251,7 @@ class MainActivity : AppCompatActivity() {
                 prefs.lastSyncStatus = if (skipped) {
                     "OK skipped (nothing due) · now"
                 } else {
-                    "OK sms=${result.optInt("smsInserted")} calls=${result.optInt("callsInserted")} " +
+                    "OK sms=${result.optInt("smsInserted")} " +
                         "gps=${result.optInt("gpsInserted")} wifi=${result.optInt("wifiInserted")} · now"
                 }
                 SyncWorker.schedule(this@MainActivity, prefs)

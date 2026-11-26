@@ -8,9 +8,11 @@ import {
   getIntervals,
   putIntervals,
   parseIntervalBody,
+  purgeOldDataTelemetry,
 } from './db.js'
 import { verifyPassword, hashSecret, newApiKey, newDeviceUid } from './auth.js'
-import { parseSms } from './parsers/sms.js'
+import { flagForEntities, parseSms } from './parsers/sms.js'
+import { getProvider, putProvider, testProvider } from './provider.js'
 
 const PORT = Number(process.env.PORT || 3980)
 const SQLITE_PATH = process.env.SQLITE_PATH || './data/samgent.db'
@@ -21,6 +23,8 @@ const CORS_ORIGIN = process.env.CORS_ORIGIN || true
 
 const db = openDb(SQLITE_PATH)
 seedAdmin(db, ADMIN_USERNAME, ADMIN_PASSWORD)
+const bootPurged = purgeOldDataTelemetry(db)
+if (bootPurged > 0) console.info(`Purged ${bootPurged} expired data telemetry rows`)
 
 const app = Fastify({ logger: true })
 await app.register(cors, { origin: CORS_ORIGIN === 'true' ? true : CORS_ORIGIN })
@@ -68,6 +72,11 @@ function applyIntervalPut(deviceId, body, updatedBy, reply) {
     return null
   }
   return putIntervals(db, deviceId, parsed.intervals, updatedBy)
+}
+
+function deviceProviderSummary() {
+  const { kind, baseUrl, model, enabled, updatedAt, hasKey } = getProvider(db)
+  return { kind, baseUrl, model, enabled, updatedAt, hasKey }
 }
 
 function appendIsoRange(clauses, params, column, from, to) {
@@ -179,7 +188,7 @@ app.put('/v1/devices/:id/intervals', { preHandler: [app.authenticate] }, async (
 app.get('/v1/device/config', async (request, reply) => {
   const device = requireDevice(request, reply)
   if (!device) return
-  return getIntervals(db, device.id)
+  return { ...getIntervals(db, device.id), provider: deviceProviderSummary() }
 })
 
 app.put('/v1/device/config', async (request, reply) => {
@@ -190,6 +199,30 @@ app.put('/v1/device/config', async (request, reply) => {
   return result
 })
 
+app.get('/v1/provider', { preHandler: [app.authenticate] }, async () => getProvider(db))
+
+app.put('/v1/provider', { preHandler: [app.authenticate] }, async (request, reply) => {
+  const body = request.body || {}
+  if (body.baseUrl != null && (typeof body.baseUrl !== 'string' || !body.baseUrl.startsWith('http'))) {
+    return reply.code(400).send({ error: 'invalid_base_url' })
+  }
+  return putProvider(db, { ...body, kind: 'opencode-go' })
+})
+
+app.post('/v1/provider/test', { preHandler: [app.authenticate] }, async () => testProvider(db))
+
+app.get('/v1/device/provider', async (request, reply) => {
+  const device = requireDevice(request, reply)
+  if (!device) return
+  return deviceProviderSummary()
+})
+
+app.post('/v1/device/provider/test', async (request, reply) => {
+  const device = requireDevice(request, reply)
+  if (!device) return
+  return testProvider(db)
+})
+
 app.post('/v1/ingest', async (request, reply) => {
   const device = requireDevice(request, reply)
   if (!device) return
@@ -197,7 +230,6 @@ app.post('/v1/ingest', async (request, reply) => {
   const body = request.body || {}
   const {
     sms = [],
-    calls = [],
     gps = [],
     networkSignal = [],
     networkType = [],
@@ -206,8 +238,8 @@ app.post('/v1/ingest', async (request, reply) => {
     publicIp = [],
   } = body
 
-  if (!Array.isArray(sms) || !Array.isArray(calls)) {
-    return reply.code(400).send({ error: 'sms_and_calls_must_be_arrays' })
+  if (!Array.isArray(sms)) {
+    return reply.code(400).send({ error: 'sms_must_be_array' })
   }
   for (const [name, arr] of [
     ['gps', gps],
@@ -224,22 +256,16 @@ app.post('/v1/ingest', async (request, reply) => {
 
   const insertSms = db.prepare(`
     INSERT OR IGNORE INTO sms_messages
-      (device_id, provider_msg_id, address, body, direction, received_at, raw_json)
-    VALUES (@device_id, @provider_msg_id, @address, @body, @direction, @received_at, @raw_json)
+      (device_id, provider_msg_id, address, name, body, flag, direction, received_at, raw_json)
+    VALUES (@device_id, @provider_msg_id, @address, @name, @body, @flag, @direction, @received_at, @raw_json)
   `)
   const insertEntity = db.prepare(`
     INSERT INTO parsed_entities (sms_id, type, value, confidence, meta_json)
     VALUES (?, ?, ?, ?, ?)
   `)
-  const insertCall = db.prepare(`
-    INSERT OR IGNORE INTO call_logs
-      (device_id, fingerprint, number, name, type, duration_sec, called_at)
-    VALUES (@device_id, @fingerprint, @number, @name, @type, @duration_sec, @called_at)
-  `)
   const touch = db.prepare(`UPDATE devices SET last_seen_at = datetime('now') WHERE id = ?`)
 
   let smsInserted = 0
-  let callsInserted = 0
   let entitiesInserted = 0
   let gpsInserted = 0
   let networkSignalInserted = 0
@@ -259,14 +285,18 @@ app.post('/v1/ingest', async (request, reply) => {
       const provider_msg_id = String(item.providerMsgId || item.id || '')
       const address = String(item.address || '')
       const smsBody = String(item.body || '')
+      const name = typeof item.name === 'string' ? item.name : null
       const received_at = String(item.receivedAt || new Date().toISOString())
       const direction = String(item.direction || 'inbox')
       if (!provider_msg_id || !address) continue
+      const entities = parseSms({ address, body: smsBody })
       const result = insertSms.run({
         device_id: device.id,
         provider_msg_id,
         address,
+        name,
         body: smsBody,
+        flag: flagForEntities(entities),
         direction,
         received_at,
         raw_json: JSON.stringify(item),
@@ -274,7 +304,7 @@ app.post('/v1/ingest', async (request, reply) => {
       if (result.changes === 0) continue
       smsInserted += 1
       const smsId = Number(result.lastInsertRowid)
-      for (const ent of parseSms({ address, body: smsBody })) {
+      for (const ent of entities) {
         insertEntity.run(
           smsId,
           ent.type,
@@ -285,25 +315,6 @@ app.post('/v1/ingest', async (request, reply) => {
         entitiesInserted += 1
       }
     }
-    for (const item of calls) {
-      const number = String(item.number || '')
-      const called_at = String(item.calledAt || '')
-      const type = String(item.type || 'unknown')
-      const duration_sec = Number(item.durationSec ?? 0)
-      if (!number || !called_at) continue
-      const fingerprint = item.fingerprint || `${number}|${called_at}|${type}|${duration_sec}`
-      const result = insertCall.run({
-        device_id: device.id,
-        fingerprint: String(fingerprint),
-        number,
-        name: item.name != null ? String(item.name) : null,
-        type,
-        duration_sec,
-        called_at,
-      })
-      if (result.changes > 0) callsInserted += 1
-    }
-
     gpsInserted = insertTelemetryRows(device.id, 'gps', gps)
     networkSignalInserted = insertTelemetryRows(device.id, 'network_signal', networkSignal)
     networkTypeInserted = insertTelemetryRows(device.id, 'network_type', networkType)
@@ -313,10 +324,11 @@ app.post('/v1/ingest', async (request, reply) => {
   })
 
   tx()
+  const purged = purgeOldDataTelemetry(db)
+  if (purged > 0) request.log.info(`Purged ${purged} expired data telemetry rows`)
   return {
     ok: true,
     smsInserted,
-    callsInserted,
     entitiesInserted,
     gpsInserted,
     networkSignalInserted,
@@ -343,12 +355,6 @@ app.get('/v1/summary', { preHandler: [app.authenticate] }, async (request) => {
   const sms =
     db.prepare(`SELECT COUNT(*) AS n FROM sms_messages WHERE 1=1${smsClauses.join('')}`).get(...smsParams)?.n ?? 0
 
-  const callClauses = [...clauses]
-  const callParams = [...params]
-  appendIsoRange(callClauses, callParams, 'called_at', from, to)
-  const calls =
-    db.prepare(`SELECT COUNT(*) AS n FROM call_logs WHERE 1=1${callClauses.join('')}`).get(...callParams)?.n ?? 0
-
   const telClauses = [...clauses]
   const telParams = [...params]
   appendIsoRange(telClauses, telParams, 'recorded_at', from, to)
@@ -358,12 +364,12 @@ app.get('/v1/summary', { preHandler: [app.authenticate] }, async (request) => {
     )
     .all(...telParams)
   const telemetry = Object.fromEntries(telemetryRows.map((r) => [r.kind, Number(r.n)]))
-  return { sms: Number(sms), calls: Number(calls), telemetry }
+  return { sms: Number(sms), telemetry }
 })
 
 app.get('/v1/telemetry', { preHandler: [app.authenticate] }, async (request) => {
-  const { deviceId, kind, from, to, limit = '100' } = request.query || {}
-  const lim = Math.min(Number(limit) || 100, 500)
+  const { deviceId, kind, kinds, from, to, limit = '100' } = request.query || {}
+  const lim = Math.min(Number(limit) || 100, 5000)
   let sql = `
     SELECT t.id, t.device_id AS deviceId, d.label AS deviceLabel, t.kind,
            t.recorded_at AS recordedAt, t.payload_json AS payloadJson
@@ -378,6 +384,11 @@ app.get('/v1/telemetry', { preHandler: [app.authenticate] }, async (request) => 
   if (kind) {
     sql += ' AND t.kind = ?'
     params.push(String(kind))
+  }
+  const kindList = typeof kinds === 'string' ? kinds.split(',').map((value) => value.trim()).filter(Boolean) : []
+  if (kindList.length > 0) {
+    sql += ` AND t.kind IN (${kindList.map(() => '?').join(', ')})`
+    params.push(...kindList)
   }
   const rangeClauses = []
   appendIsoRange(rangeClauses, params, 't.recorded_at', from, to)
@@ -403,11 +414,11 @@ app.get('/v1/telemetry', { preHandler: [app.authenticate] }, async (request) => 
 })
 
 app.get('/v1/sms', { preHandler: [app.authenticate] }, async (request) => {
-  const { deviceId, q, limit = '100' } = request.query || {}
-  const lim = Math.min(Number(limit) || 100, 500)
+  const { deviceId, q, from, to, limit = '500' } = request.query || {}
+  const lim = Math.min(Number(limit) || 500, 5000)
   let sql = `
-    SELECT s.id, s.device_id AS deviceId, d.label AS deviceLabel, s.address, s.body,
-           s.direction, s.received_at AS receivedAt
+    SELECT s.id, s.device_id AS deviceId, d.label AS deviceLabel, s.name, s.address,
+           s.body, s.flag, s.direction, s.received_at AS receivedAt
     FROM sms_messages s
     JOIN devices d ON d.id = s.device_id
     WHERE 1=1`
@@ -417,105 +428,15 @@ app.get('/v1/sms', { preHandler: [app.authenticate] }, async (request) => {
     params.push(Number(deviceId))
   }
   if (q) {
-    sql += ' AND (s.body LIKE ? OR s.address LIKE ?)'
-    params.push(`%${q}%`, `%${q}%`)
+    sql += ' AND (s.address LIKE ? OR s.body LIKE ? OR s.name LIKE ?)'
+    params.push(`%${q}%`, `%${q}%`, `%${q}%`)
   }
+  const rangeClauses = []
+  appendIsoRange(rangeClauses, params, 's.received_at', from, to)
+  sql += rangeClauses.join('')
   sql += ' ORDER BY s.received_at DESC LIMIT ?'
   params.push(lim)
   return db.prepare(sql).all(...params)
-})
-
-app.get('/v1/calls', { preHandler: [app.authenticate] }, async (request) => {
-  const { deviceId, q, limit = '100' } = request.query || {}
-  const lim = Math.min(Number(limit) || 100, 500)
-  let sql = `
-    SELECT c.id, c.device_id AS deviceId, d.label AS deviceLabel, c.number, c.name,
-           c.type, c.duration_sec AS durationSec, c.called_at AS calledAt
-    FROM call_logs c
-    JOIN devices d ON d.id = c.device_id
-    WHERE 1=1`
-  const params = []
-  if (deviceId) {
-    sql += ' AND c.device_id = ?'
-    params.push(Number(deviceId))
-  }
-  if (q) {
-    sql += ' AND (c.number LIKE ? OR IFNULL(c.name, "") LIKE ?)'
-    params.push(`%${q}%`, `%${q}%`)
-  }
-  sql += ' ORDER BY c.called_at DESC LIMIT ?'
-  params.push(lim)
-  return db.prepare(sql).all(...params)
-})
-
-app.get('/v1/sms/contacts', { preHandler: [app.authenticate] }, async (request) => {
-  const { deviceId, from, to, q, limit = '200' } = request.query || {}
-  const lim = Math.min(Number(limit) || 200, 500)
-  let sql = `
-    SELECT address AS phone,
-           address AS contact,
-           SUM(CASE WHEN direction = 'sent' THEN 1 ELSE 0 END) AS sent,
-           SUM(CASE WHEN direction != 'sent' THEN 1 ELSE 0 END) AS receive,
-           MAX(received_at) AS updatedAt
-    FROM sms_messages
-  WHERE 1=1`
-  const params = []
-  if (deviceId) {
-    sql += ' AND device_id = ?'
-    params.push(Number(deviceId))
-  }
-  if (q) {
-    sql += ' AND address LIKE ?'
-    params.push(`%${q}%`)
-  }
-  const rangeClauses = []
-  appendIsoRange(rangeClauses, params, 'received_at', from, to)
-  sql += rangeClauses.join('')
-  sql += ' GROUP BY address ORDER BY updatedAt DESC LIMIT ?'
-  params.push(lim)
-  return db.prepare(sql).all(...params).map((r) => ({
-    contact: r.contact || 'Unknown',
-    phone: r.phone,
-    sent: Number(r.sent),
-    receive: Number(r.receive),
-    updatedAt: r.updatedAt,
-  }))
-})
-
-app.get('/v1/calls/contacts', { preHandler: [app.authenticate] }, async (request) => {
-  const { deviceId, from, to, q, limit = '200' } = request.query || {}
-  const lim = Math.min(Number(limit) || 200, 500)
-  let sql = `
-    SELECT number,
-           MAX(name) AS contact,
-           SUM(CASE WHEN type = 'outgoing' THEN 1 ELSE 0 END) AS sent,
-           SUM(CASE WHEN type IN ('incoming', 'missed') THEN 1 ELSE 0 END) AS receive,
-           SUM(duration_sec) AS totalDurationSec,
-           MAX(called_at) AS updatedAt
-    FROM call_logs
-    WHERE 1=1`
-  const params = []
-  if (deviceId) {
-    sql += ' AND device_id = ?'
-    params.push(Number(deviceId))
-  }
-  if (q) {
-    sql += ' AND (number LIKE ? OR IFNULL(name, "") LIKE ?)'
-    params.push(`%${q}%`, `%${q}%`)
-  }
-  const rangeClauses = []
-  appendIsoRange(rangeClauses, params, 'called_at', from, to)
-  sql += rangeClauses.join('')
-  sql += ' GROUP BY number ORDER BY updatedAt DESC LIMIT ?'
-  params.push(lim)
-  return db.prepare(sql).all(...params).map((r) => ({
-    contact: r.contact || '—',
-    number: r.number,
-    sent: Number(r.sent),
-    receive: Number(r.receive),
-    totalDurationSec: Number(r.totalDurationSec),
-    updatedAt: r.updatedAt,
-  }))
 })
 
 app.get('/v1/entities', { preHandler: [app.authenticate] }, async (request) => {
@@ -544,18 +465,12 @@ app.get('/v1/entities', { preHandler: [app.authenticate] }, async (request) => {
 
 app.get('/v1/search', { preHandler: [app.authenticate] }, async (request) => {
   const q = String(request.query?.q || '').trim()
-  if (!q) return { sms: [], calls: [], entities: [] }
+  if (!q) return { sms: [], entities: [] }
   const like = `%${q}%`
   const sms = db
     .prepare(
       `SELECT id, address, body, received_at AS receivedAt FROM sms_messages
        WHERE body LIKE ? OR address LIKE ? ORDER BY received_at DESC LIMIT 50`,
-    )
-    .all(like, like)
-  const calls = db
-    .prepare(
-      `SELECT id, number, name, type, called_at AS calledAt FROM call_logs
-       WHERE number LIKE ? OR IFNULL(name, "") LIKE ? ORDER BY called_at DESC LIMIT 50`,
     )
     .all(like, like)
   const entities = db
@@ -564,7 +479,7 @@ app.get('/v1/search', { preHandler: [app.authenticate] }, async (request) => {
        WHERE value LIKE ? ORDER BY id DESC LIMIT 50`,
     )
     .all(like)
-  return { sms, calls, entities }
+  return { sms, entities }
 })
 
 app.listen({ port: PORT, host: '0.0.0.0' }).catch((err) => {

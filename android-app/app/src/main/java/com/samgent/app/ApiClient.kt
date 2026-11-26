@@ -52,9 +52,32 @@ class ApiClient(private val prefs: Prefs) {
         }
     }
 
+    fun getProvider(): JSONObject = deviceRequest("/v1/device/provider")
+
+    fun testProvider(): JSONObject = deviceRequest("/v1/device/provider/test", post = true)
+
+    private fun deviceRequest(path: String, post: Boolean = false): JSONObject {
+        val key = prefs.apiKey?.takeIf { it.isNotBlank() } ?: error("not_configured")
+        val baseUrl = prefs.serverUrl.trim().trimEnd('/')
+        if (baseUrl.isBlank()) error("not_configured")
+        val builder = Request.Builder()
+            .url("$baseUrl$path")
+            .header("X-Device-Key", key)
+        if (post) {
+            builder.post(ByteArray(0).toRequestBody())
+        } else {
+            builder.get()
+        }
+        val req = builder.build()
+        client.newCall(req).execute().use { res ->
+            val text = res.body?.string().orEmpty()
+            if (!res.isSuccessful && !post) error("provider_get_failed:${res.code}:$text")
+            return JSONObject(text)
+        }
+    }
+
     fun ingest(
         sms: JSONArray = JSONArray(),
-        calls: JSONArray = JSONArray(),
         gps: JSONArray = JSONArray(),
         networkSignal: JSONArray = JSONArray(),
         networkType: JSONArray = JSONArray(),
@@ -69,7 +92,6 @@ class ApiClient(private val prefs: Prefs) {
                 JSONObject().put("osVersion", "Android ${Build.VERSION.RELEASE}"),
             )
             .put("sms", sms)
-            .put("calls", calls)
             .put("gps", gps)
             .put("networkSignal", networkSignal)
             .put("networkType", networkType)

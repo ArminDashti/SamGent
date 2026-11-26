@@ -3,7 +3,6 @@ package com.samgent.app
 object IntervalConfig {
     val KEYS = listOf(
         "sms",
-        "calls",
         "gps",
         "networkSignal",
         "networkType",
@@ -15,7 +14,6 @@ object IntervalConfig {
 
     val DEFAULTS = mapOf(
         "sms" to 900,
-        "calls" to 900,
         "gps" to 300,
         "networkSignal" to 300,
         "networkType" to 300,
@@ -27,7 +25,6 @@ object IntervalConfig {
 
     val LABELS = mapOf(
         "sms" to "SMS (sec)",
-        "calls" to "Calls (sec)",
         "gps" to "GPS (sec)",
         "networkSignal" to "Network signal (sec)",
         "networkType" to "Network type (sec)",
