@@ -1,7 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.SamGent" parent="Theme.Material3.Light.NoActionBar">
-        <item name="colorPrimary">#1E293B</item>
-        <item name="colorSecondary">#22C55E</item>
+    <style name="Theme.SamGent" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#A5B4FC</item>
+        <item name="colorOnPrimary">#0B1220</item>
+        <item name="colorPrimaryContainer">#1E293B</item>
+        <item name="colorOnPrimaryContainer">#DBEAFE</item>
+        <item name="colorSecondary">#4ADE80</item>
+        <item name="colorOnSecondary">#04130A</item>
+        <item name="colorSecondaryContainer">#14532D</item>
+        <item name="colorOnSecondaryContainer">#DCFCE7</item>
+        <item name="colorTertiary">#FBBF24</item>
+        <item name="colorOnTertiary">#1F1300</item>
+        <item name="colorError">#F87171</item>
+        <item name="colorOnError">#2A0505</item>
+        <item name="android:colorBackground">#0B1220</item>
+        <item name="colorSurface">#111C2E</item>
+        <item name="colorOnSurface">#E2E8F0</item>
+        <item name="colorSurfaceVariant">#1B2942</item>
+        <item name="colorOnSurfaceVariant">#94A3B8</item>
+        <item name="colorSurfaceContainer">#111C2E</item>
+        <item name="colorSurfaceContainerHigh">#16233A</item>
+        <item name="colorOutline">#334155</item>
+        <item name="colorOutlineVariant">#243147</item>
+        <item name="android:windowBackground">#0B1220</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
 </resources>
