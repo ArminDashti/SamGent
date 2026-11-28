@@ -275,11 +275,17 @@ class MainActivity : AppCompatActivity() {
                     SyncEngine.run(this@MainActivity, prefs, forceAll = true)
                 }
                 val skipped = result.optBoolean("skipped", false)
+                val warnArr = result.optJSONArray("warnings")
+                val warn = if (warnArr == null || warnArr.length() == 0) {
+                    ""
+                } else {
+                    " (skipped " + (0 until warnArr.length()).joinToString(",") { warnArr.optString(it) } + ")"
+                }
                 prefs.lastSyncStatus = if (skipped) {
-                    "OK skipped (nothing due) · now"
+                    "OK skipped (nothing due)$warn · now"
                 } else {
                     "OK sms=${result.optInt("smsInserted")} " +
-                        "gps=${result.optInt("gpsInserted")} wifi=${result.optInt("wifiInserted")} · now"
+                        "gps=${result.optInt("gpsInserted")} wifi=${result.optInt("wifiInserted")}$warn · now"
                 }
                 SyncWorker.schedule(this@MainActivity, prefs)
                 refreshStatus()

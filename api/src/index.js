@@ -211,6 +211,18 @@ app.put('/v1/provider', { preHandler: [app.authenticate] }, async (request, repl
 
 app.post('/v1/provider/test', { preHandler: [app.authenticate] }, async () => testProvider(db))
 
+app.get('/v1/device/whoami', async (request, reply) => {
+  const device = requireDevice(request, reply)
+  if (!device) return
+  const cf = request.headers['cf-connecting-ip']
+  const xff = request.headers['x-forwarded-for']
+  const ip =
+    (typeof cf === 'string' && cf.trim()) ||
+    (typeof xff === 'string' && xff.split(',')[0].trim()) ||
+    request.ip
+  return { ip, recordedAt: new Date().toISOString() }
+})
+
 app.get('/v1/device/provider', async (request, reply) => {
   const device = requireDevice(request, reply)
   if (!device) return

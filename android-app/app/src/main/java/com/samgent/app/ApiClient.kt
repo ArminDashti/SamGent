@@ -52,6 +52,25 @@ class ApiClient(private val prefs: Prefs) {
         }
     }
 
+    fun whoami(): String? {
+        val key = prefs.apiKey?.takeIf { it.isNotBlank() } ?: return null
+        val baseUrl = prefs.serverUrl.trim().trimEnd('/')
+        if (baseUrl.isBlank()) return null
+        val fast = OkHttpClient.Builder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+        val req = Request.Builder()
+            .url("$baseUrl/v1/device/whoami")
+            .header("X-Device-Key", key)
+            .get()
+            .build()
+        fast.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) return null
+            return JSONObject(res.body?.string().orEmpty()).optString("ip").takeIf { it.isNotBlank() }
+        }
+    }
+
     fun getProvider(): JSONObject = deviceRequest("/v1/device/provider")
 
     fun testProvider(): JSONObject = deviceRequest("/v1/device/provider/test", post = true)
