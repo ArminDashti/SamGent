@@ -4,14 +4,12 @@ import {
   LayoutDashboard,
   MessageSquare,
   Settings,
-  Smartphone,
 } from 'lucide-react'
 import { TELEMETRY_KINDS } from '@/lib/telemetry-kinds'
 import { cn } from '@/lib/utils'
 
 const mainLinks = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/devices', label: 'Devices', icon: Smartphone },
   { to: '/sms', label: 'SMS', icon: MessageSquare },
 ] as const
 

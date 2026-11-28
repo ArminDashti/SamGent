@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { divIcon, latLng, latLngBounds } from 'leaflet'
-import { MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet'
-import { PageHeader } from '@/components/page-header'
+import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from 'react-leaflet'
 import { TimeRangeBar } from '@/components/time-range-bar'
 import { api } from '@/lib/api'
 import { formatTimestamp, rangeForPreset, type TimeRangePreset } from '@/lib/time-ranges'
 import { getGpsCoordinates, readNumber } from '@/lib/telemetry-data'
+import { useDefaultDevice } from '@/lib/use-default-device'
 
 type Row = Awaited<ReturnType<typeof api.telemetry>>[number]
-type Device = Awaited<ReturnType<typeof api.devices>>[number]
 type GpsPoint = {
   id: number
   recordedAt: string
@@ -21,8 +20,8 @@ const DEFAULT_CENTER: [number, number] = [35.7, 51.4]
 const standardIcon = divIcon({
   className: 'gps-marker',
   html: '<span></span>',
-  iconSize: [18, 18],
-  iconAnchor: [9, 9],
+  iconSize: [16, 16],
+  iconAnchor: [8, 8],
 })
 const newestIcon = divIcon({
   className: 'gps-marker gps-marker-newest',
@@ -39,7 +38,6 @@ function FitMapToPoints({ points }: { points: GpsPoint[] }) {
       map.setView(DEFAULT_CENTER, 10)
       return
     }
-
     map.fitBounds(
       latLngBounds(points.map((point) => latLng(point.latitude, point.longitude))),
       { padding: [24, 24], maxZoom: 16 },
@@ -60,7 +58,7 @@ function toGpsPoints(rows: Row[]): GpsPoint[] {
           id: row.id,
           recordedAt: row.recordedAt,
           ...coordinates,
-          accuracy: readNumber(row.payload, 'accuracy'),
+          accuracy: readNumber(row.payload, 'accuracy', 'accuracyM'),
         },
       ]
     })
@@ -68,17 +66,12 @@ function toGpsPoints(rows: Row[]): GpsPoint[] {
 }
 
 export function GpsTelemetryPage() {
+  const { deviceId } = useDefaultDevice()
   const [preset, setPreset] = useState<TimeRangePreset>('today')
-  const [deviceId, setDeviceId] = useState('')
-  const [devices, setDevices] = useState<Device[]>([])
   const [rows, setRows] = useState<Row[]>([])
   const [error, setError] = useState<string | null>(null)
   const range = useMemo(() => rangeForPreset(preset), [preset])
   const points = useMemo(() => toGpsPoints(rows), [rows])
-
-  useEffect(() => {
-    api.devices().then(setDevices).catch(() => {})
-  }, [])
 
   useEffect(() => {
     setError(null)
@@ -93,28 +86,20 @@ export function GpsTelemetryPage() {
       .catch((e) => setError(e instanceof Error ? e.message : 'failed'))
   }, [deviceId, range])
 
+  const track = points.map((point) => [point.latitude, point.longitude] as [number, number])
+
   return (
-    <div className="space-y-4">
-      <PageHeader
-        title="GPS"
-        description="Location samples recorded by enrolled phones."
-        actions={<TimeRangeBar value={preset} onChange={setPreset} />}
-      />
-      <select
-        aria-label="Device"
-        className="min-h-11 max-w-xs rounded-md border border-input bg-card px-3 text-sm"
-        value={deviceId}
-        onChange={(e) => setDeviceId(e.target.value)}
-      >
-        <option value="">All devices</option>
-        {devices.map((device) => (
-          <option key={device.id} value={String(device.id)}>
-            {device.label}
-          </option>
-        ))}
-      </select>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          {points.length > 0
+            ? `${points.length} points · ${formatTimestamp(points[0].recordedAt)} → ${formatTimestamp(points[points.length - 1].recordedAt)}`
+            : 'No location history in this period.'}
+        </p>
+        <TimeRangeBar value={preset} onChange={setPreset} />
+      </div>
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      <div className="relative h-[32rem] overflow-hidden rounded-lg border border-border bg-card">
+      <div className="relative h-[calc(100vh-15rem)] min-h-[28rem] overflow-hidden rounded-lg border border-border bg-card">
         <MapContainer center={DEFAULT_CENTER} zoom={10} maxZoom={19} className="h-full w-full">
           <TileLayer
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
@@ -122,6 +107,9 @@ export function GpsTelemetryPage() {
             maxZoom={19}
           />
           <FitMapToPoints points={points} />
+          {track.length > 1 ? (
+            <Polyline positions={track} pathOptions={{ color: '#3794ff', weight: 3, opacity: 0.75 }} />
+          ) : null}
           {points.map((point, index) => (
             <Marker
               key={point.id}
@@ -130,18 +118,17 @@ export function GpsTelemetryPage() {
             >
               <Popup>
                 <div className="space-y-1 text-sm">
+                  <p className="font-medium">{index === points.length - 1 ? 'Latest' : `Point ${index + 1}`}</p>
                   <p>{formatTimestamp(point.recordedAt)}</p>
-                  <p>Accuracy: {point.accuracy == null ? '—' : `${point.accuracy} m`}</p>
+                  <p>
+                    {point.latitude.toFixed(5)}, {point.longitude.toFixed(5)}
+                  </p>
+                  <p>Accuracy: {point.accuracy == null ? '—' : `${Math.round(point.accuracy)} m`}</p>
                 </div>
               </Popup>
             </Marker>
           ))}
         </MapContainer>
-        {points.length === 0 ? (
-          <div className="pointer-events-none absolute left-1/2 top-4 z-[500] -translate-x-1/2 rounded-md border border-border bg-card/95 px-4 py-2 text-sm text-muted-foreground shadow-md">
-            No GPS samples in this period.
-          </div>
-        ) : null}
       </div>
     </div>
   )

@@ -28,8 +28,8 @@ object Collectors {
                 Telephony.Sms.DATE,
                 Telephony.Sms.TYPE,
             ),
-            null,
-            null,
+            "${Telephony.Sms.TYPE} = ?",
+            arrayOf(Telephony.Sms.MESSAGE_TYPE_INBOX.toString()),
             "${Telephony.Sms.DATE} DESC",
         ) ?: return out
 

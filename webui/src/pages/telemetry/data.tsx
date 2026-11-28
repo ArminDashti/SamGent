@@ -3,9 +3,9 @@ import { TelemetryChart, type TelemetryChartPoint } from '@/components/telemetry
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { api } from '@/lib/api'
 import { getSignalColor, getSimSlot, getSsidColor, readNumber, readText } from '@/lib/telemetry-data'
+import { useDefaultDevice } from '@/lib/use-default-device'
 
 type Row = Awaited<ReturnType<typeof api.telemetry>>[number]
-type Device = Awaited<ReturnType<typeof api.devices>>[number]
 
 const SIGNAL_LEGEND = [
   { label: '5G', color: '#8b5cf6' },
@@ -63,6 +63,7 @@ function ChartCard({
   title,
   latest,
   points,
+  unit,
   emptyMessage,
   minValue,
   maxValue,
@@ -72,6 +73,7 @@ function ChartCard({
   title: string
   latest: string
   points: TelemetryChartPoint[]
+  unit: string
   emptyMessage?: string
   minValue?: number
   maxValue?: number
@@ -79,7 +81,7 @@ function ChartCard({
   legend?: Array<{ label: string; color: string }>
 }) {
   return (
-    <Card>
+    <Card className="w-full">
       <CardHeader className="flex-row items-start justify-between gap-3">
         <CardTitle>{title}</CardTitle>
         <span className="shrink-0 font-mono text-sm text-muted-foreground">{latest}</span>
@@ -88,13 +90,14 @@ function ChartCard({
         <TelemetryChart
           points={points}
           label={title}
+          unit={unit}
           emptyMessage={emptyMessage}
           minValue={minValue}
           maxValue={maxValue}
           filled={filled}
         />
         {legend?.length ? (
-          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">
+          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">
             {legend.map((item) => (
               <span key={item.label} className="inline-flex items-center gap-1.5">
                 <span className="size-2 rounded-full" style={{ backgroundColor: item.color }} aria-hidden />
@@ -109,15 +112,10 @@ function ChartCard({
 }
 
 export function DataTelemetryPage() {
-  const [deviceId, setDeviceId] = useState('')
-  const [devices, setDevices] = useState<Device[]>([])
+  const { deviceId } = useDefaultDevice()
   const [rows, setRows] = useState<Row[]>([])
   const [error, setError] = useState<string | null>(null)
   const range = useMemo(() => windowFromYesterday(new Date()), [])
-
-  useEffect(() => {
-    api.devices().then(setDevices).catch(() => {})
-  }, [])
 
   useEffect(() => {
     setError(null)
@@ -147,55 +145,38 @@ export function DataTelemetryPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-lg font-medium">Data</h2>
-          <p className="text-sm text-muted-foreground">Showing today and yesterday</p>
-        </div>
-        <select
-          aria-label="Device"
-          className="min-h-11 max-w-xs rounded-md border border-input bg-card px-3 text-sm"
-          value={deviceId}
-          onChange={(e) => setDeviceId(e.target.value)}
-        >
-          <option value="">All devices</option>
-          {devices.map((device) => (
-            <option key={device.id} value={String(device.id)}>
-              {device.label}
-            </option>
-          ))}
-        </select>
-      </div>
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      <div className="grid gap-4 xl:grid-cols-2">
-        <ChartCard
-          title="Network Signal Sim 1"
-          latest={latestValue(simOne, 'dBm')}
-          points={simOne}
-          legend={[...SIGNAL_LEGEND]}
-        />
-        <ChartCard
-          title="Network Signal Sim 2"
-          latest={latestValue(simTwo, 'dBm')}
-          points={simTwo}
-          emptyMessage="No Sim 2 samples"
-          legend={[...SIGNAL_LEGEND]}
-        />
-        <ChartCard
-          title="Battery"
-          latest={latestValue(battery, '%')}
-          points={battery}
-          minValue={0}
-          maxValue={100}
-          filled
-        />
-        <ChartCard
-          title="Wi-Fi"
-          latest={latestValue(wifi, 'dBm')}
-          points={wifi}
-          legend={wifiLegend}
-        />
-      </div>
+      <ChartCard
+        title="Network Signal Sim 1"
+        latest={latestValue(simOne, 'dBm')}
+        points={simOne}
+        unit="dBm"
+        legend={[...SIGNAL_LEGEND]}
+      />
+      <ChartCard
+        title="Network Signal Sim 2"
+        latest={latestValue(simTwo, 'dBm')}
+        points={simTwo}
+        unit="dBm"
+        emptyMessage="No Sim 2 samples"
+        legend={[...SIGNAL_LEGEND]}
+      />
+      <ChartCard
+        title="Battery"
+        latest={latestValue(battery, '%')}
+        points={battery}
+        unit="%"
+        minValue={0}
+        maxValue={100}
+        filled
+      />
+      <ChartCard
+        title="Wi-Fi"
+        latest={latestValue(wifi, 'dBm')}
+        points={wifi}
+        unit="dBm"
+        legend={wifiLegend}
+      />
     </div>
   )
 }

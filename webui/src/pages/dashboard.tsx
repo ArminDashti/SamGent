@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { PageHeader } from '@/components/page-header'
 import { TimeRangeBar } from '@/components/time-range-bar'
 import { api } from '@/lib/api'
 import { TELEMETRY_KINDS } from '@/lib/telemetry-kinds'
@@ -32,14 +31,12 @@ export function DashboardPage() {
 
   return (
     <div>
-      <PageHeader
-        title="Dashboard"
-        description="Activity across enrolled phones for the selected period."
-        actions={<TimeRangeBar value={preset} onChange={setPreset} />}
-      />
+      <div className="mb-4 flex justify-end">
+        <TimeRangeBar value={preset} onChange={setPreset} />
+      </div>
       {error ? <p className="mb-4 text-sm text-destructive">{error}</p> : null}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Devices" value={deviceCount} to="/devices" />
+        <StatCard label="Devices" value={deviceCount} to="/settings" />
         <StatCard label="SMS rows" value={summary?.sms ?? '—'} to="/sms" />
         <StatCard label="Telemetry rows" value={telemetryTotal || '—'} to="/telemetry/gps" />
       </div>

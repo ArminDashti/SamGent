@@ -3,7 +3,6 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { Layout } from '@/components/layout'
 import { getToken } from '@/lib/api'
 import { DashboardPage } from '@/pages/dashboard'
-import { DevicesPage } from '@/pages/devices'
 import { EntitiesPage } from '@/pages/entities'
 import { LoginPage } from '@/pages/login'
 import { SearchPage } from '@/pages/search'
@@ -33,7 +32,7 @@ export default function App() {
       >
         <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="dashboard" element={<DashboardPage />} />
-        <Route path="devices" element={<DevicesPage />} />
+        <Route path="devices" element={<Navigate to="/settings" replace />} />
         <Route path="sms" element={<SmsPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="entities" element={<EntitiesPage />} />

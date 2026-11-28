@@ -102,6 +102,19 @@ function migrate(db) {
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS ip_geo (
+      ip TEXT PRIMARY KEY,
+      country TEXT,
+      country_code TEXT,
+      isp TEXT,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE INDEX IF NOT EXISTS idx_sms_received ON sms_messages(received_at DESC);
     CREATE INDEX IF NOT EXISTS idx_sms_address ON sms_messages(address);
     CREATE INDEX IF NOT EXISTS idx_entities_type ON parsed_entities(type);
@@ -271,3 +284,47 @@ export function seedAdmin(db, username, password) {
   const password_hash = bcrypt.hashSync(password, 10)
   db.prepare('INSERT INTO users (username, password_hash) VALUES (?, ?)').run(username, password_hash)
 }
+
+export function getAppSettings(db) {
+  const rows = db.prepare('SELECT key, value FROM app_settings').all()
+  const map = Object.fromEntries(rows.map((r) => [r.key, r.value]))
+  const defaultDeviceId = map.defaultDeviceId ? Number(map.defaultDeviceId) : null
+  return {
+    defaultDeviceId: Number.isFinite(defaultDeviceId) && defaultDeviceId !== 0 ? defaultDeviceId : null,
+  }
+}
+
+export function putAppSettings(db, patch) {
+  if (Object.prototype.hasOwnProperty.call(patch, 'defaultDeviceId')) {
+    const raw = patch.defaultDeviceId
+    if (raw === null || raw === '' || raw === undefined) {
+      db.prepare('DELETE FROM app_settings WHERE key = ?').run('defaultDeviceId')
+    } else {
+      const id = Number(raw)
+      if (!Number.isInteger(id) || id <= 0) return { error: 'invalid_default_device' }
+      const device = db.prepare('SELECT id FROM devices WHERE id = ?').get(id)
+      if (!device) return { error: 'device_not_found' }
+      db.prepare(
+        'INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+      ).run('defaultDeviceId', String(id))
+    }
+  }
+  return getAppSettings(db)
+}
+
+export function getIpGeo(db, ip) {
+  return db.prepare('SELECT * FROM ip_geo WHERE ip = ?').get(ip) ?? null
+}
+
+export function putIpGeo(db, ip, geo) {
+  db.prepare(
+    `INSERT INTO ip_geo (ip, country, country_code, isp, updated_at)
+     VALUES (?, ?, ?, ?, datetime('now'))
+     ON CONFLICT(ip) DO UPDATE SET
+       country = excluded.country,
+       country_code = excluded.country_code,
+       isp = excluded.isp,
+       updated_at = excluded.updated_at`,
+  ).run(ip, geo.country ?? null, geo.countryCode ?? null, geo.isp ?? null)
+}
+
