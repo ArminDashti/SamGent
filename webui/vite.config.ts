@@ -12,5 +12,9 @@ export default defineConfig({
   },
   server: {
     port: 3981,
+    proxy: {
+      '/v1': 'http://127.0.0.1:3980',
+      '/health': 'http://127.0.0.1:3980',
+    },
   },
 })
