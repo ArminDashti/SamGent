@@ -9,6 +9,10 @@ import {
   putIntervals,
   parseIntervalBody,
   purgeOldDataTelemetry,
+  getAppSettings,
+  putAppSettings,
+  getIpGeo,
+  putIpGeo,
 } from './db.js'
 import { verifyPassword, hashSecret, newApiKey, newDeviceUid } from './auth.js'
 import { flagForEntities, parseSms } from './parsers/sms.js'
@@ -167,6 +171,73 @@ app.post('/v1/devices/:id/rotate', { preHandler: [app.authenticate] }, async (re
   return { id: row.id, deviceUid: row.deviceUid, label: row.label, apiKey }
 })
 
+app.delete('/v1/devices/:id', { preHandler: [app.authenticate] }, async (request, reply) => {
+  const id = Number(request.params.id)
+  if (!Number.isInteger(id) || id < 1) return reply.code(400).send({ error: 'invalid_device_id' })
+  const row = db.prepare('SELECT id FROM devices WHERE id = ?').get(id)
+  if (!row) return reply.code(404).send({ error: 'device_not_found' })
+  const result = db.prepare('DELETE FROM devices WHERE id = ?').run(id)
+  if (getAppSettings(db).defaultDeviceId === id) {
+    db.prepare('DELETE FROM app_settings WHERE key = ?').run('defaultDeviceId')
+  }
+  return { deleted: result.changes > 0, id }
+})
+
+app.get('/v1/settings', { preHandler: [app.authenticate] }, async () => getAppSettings(db))
+
+app.put('/v1/settings', { preHandler: [app.authenticate] }, async (request, reply) => {
+  const result = putAppSettings(db, request.body || {})
+  if (result.error) {
+    const code = result.error === 'device_not_found' ? 404 : 400
+    return reply.code(code).send({ error: result.error })
+  }
+  return result
+})
+
+app.delete('/v1/sms', { preHandler: [app.authenticate] }, async () => {
+  const result = db.prepare('DELETE FROM sms_messages').run()
+  return { deleted: result.changes }
+})
+
+app.get('/v1/ip-info', { preHandler: [app.authenticate] }, async (request, reply) => {
+  const ip = String(request.query?.ip || '').trim()
+  if (!/^[0-9a-fA-F:.]{3,45}$/.test(ip)) return reply.code(400).send({ error: 'invalid_ip' })
+  const cached = getIpGeo(db, ip)
+  const fresh =
+    cached && Date.now() - Date.parse(`${cached.updated_at.replace(' ', 'T')}Z`) < 30 * 86400000
+  if (fresh) {
+    return { ip, country: cached.country, countryCode: cached.country_code, isp: cached.isp }
+  }
+  try {
+    const res = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, {
+      signal: AbortSignal.timeout(6000),
+    })
+    const body = await res.json()
+    if (!res.ok || body?.success === false) {
+      return {
+        ip,
+        country: cached?.country ?? null,
+        countryCode: cached?.country_code ?? null,
+        isp: cached?.isp ?? null,
+      }
+    }
+    const geo = {
+      country: typeof body.country === 'string' ? body.country : null,
+      countryCode: typeof body.country_code === 'string' ? body.country_code : null,
+      isp: typeof body.connection?.isp === 'string' ? body.connection.isp : null,
+    }
+    putIpGeo(db, ip, geo)
+    return { ip, ...geo }
+  } catch {
+    return {
+      ip,
+      country: cached?.country ?? null,
+      countryCode: cached?.country_code ?? null,
+      isp: cached?.isp ?? null,
+    }
+  }
+})
+
 app.get('/v1/devices/:id/intervals', { preHandler: [app.authenticate] }, async (request, reply) => {
   const id = Number(request.params.id)
   if (!Number.isInteger(id) || id < 1) return reply.code(400).send({ error: 'invalid_device_id' })
@@ -300,6 +371,7 @@ app.post('/v1/ingest', async (request, reply) => {
       const name = typeof item.name === 'string' ? item.name : null
       const received_at = String(item.receivedAt || new Date().toISOString())
       const direction = String(item.direction || 'inbox')
+      if (direction !== 'inbox') continue
       if (!provider_msg_id || !address) continue
       const entities = parseSms({ address, body: smsBody })
       const result = insertSms.run({

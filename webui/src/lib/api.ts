@@ -73,6 +73,19 @@ export const api = {
       `/v1/devices/${id}/rotate`,
       { method: 'POST', body: '{}' },
     ),
+  deleteDevice: (id: number) =>
+    request<{ deleted: boolean; id: number }>(`/v1/devices/${id}`, { method: 'DELETE' }),
+  deleteAllSms: () => request<{ deleted: number }>('/v1/sms', { method: 'DELETE' }),
+  getSettings: () => request<{ defaultDeviceId: number | null }>('/v1/settings'),
+  putSettings: (body: { defaultDeviceId: number | null }) =>
+    request<{ defaultDeviceId: number | null }>('/v1/settings', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  ipInfo: (ip: string) =>
+    request<{ ip: string; country: string | null; countryCode: string | null; isp: string | null }>(
+      `/v1/ip-info?ip=${encodeURIComponent(ip)}`,
+    ),
   getIntervals: (id: number) => request<DeviceIntervals>(`/v1/devices/${id}/intervals`),
   putIntervals: (id: number, body: Partial<DeviceIntervals> & Record<string, number | string>) =>
     request<DeviceIntervals>(`/v1/devices/${id}/intervals`, {

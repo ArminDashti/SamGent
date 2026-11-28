@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { DataTable } from '@/components/data-table'
-import { PageHeader } from '@/components/page-header'
+import { TextModal } from '@/components/text-modal'
 import { TimeRangeBar } from '@/components/time-range-bar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { api } from '@/lib/api'
 import { formatTimestamp, rangeForPreset, type TimeRangePreset } from '@/lib/time-ranges'
+import { useDefaultDevice } from '@/lib/use-default-device'
 
 type Row = Awaited<ReturnType<typeof api.sms>>[number]
-type Device = Awaited<ReturnType<typeof api.devices>>[number]
 
 const FLAG_STYLES = {
   otp: 'border-amber-500/30 bg-amber-500/10 text-amber-400',
@@ -25,19 +25,15 @@ const FLAG_LABELS: Record<string, string> = {
 }
 
 export function SmsPage() {
+  const { deviceId } = useDefaultDevice()
   const [preset, setPreset] = useState<TimeRangePreset>('this_month')
-  const [deviceId, setDeviceId] = useState('')
-  const [devices, setDevices] = useState<Device[]>([])
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState('')
   const [rows, setRows] = useState<Row[]>([])
+  const [open, setOpen] = useState<Row | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const range = useMemo(() => rangeForPreset(preset), [preset])
-
-  useEffect(() => {
-    api.devices().then(setDevices).catch(() => {})
-  }, [])
 
   useEffect(() => {
     setError(null)
@@ -59,13 +55,8 @@ export function SmsPage() {
   }
 
   return (
-    <div>
-      <PageHeader
-        title="SMS"
-        description="Messages received by enrolled phones."
-        actions={<TimeRangeBar value={preset} onChange={setPreset} />}
-      />
-      <div className="mb-4 flex flex-col gap-2 sm:flex-row">
+    <div className="space-y-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <form onSubmit={onSearch} className="flex min-w-0 flex-1 gap-2">
           <Input
             aria-label="Search messages"
@@ -75,50 +66,62 @@ export function SmsPage() {
           />
           <Button type="submit">Search</Button>
         </form>
-        <select
-          aria-label="Device"
-          className="min-h-11 rounded-md border border-input bg-card px-3 text-sm sm:min-w-48"
-          value={deviceId}
-          onChange={(e) => setDeviceId(e.target.value)}
-        >
-          <option value="">All devices</option>
-          {devices.map((device) => (
-            <option key={device.id} value={String(device.id)}>
-              {device.label}
-            </option>
-          ))}
-        </select>
+        <TimeRangeBar value={preset} onChange={setPreset} />
       </div>
-      {error ? <p className="mb-4 text-sm text-destructive">{error}</p> : null}
+      {error ? <p className="text-sm text-destructive">{error}</p> : null}
       <DataTable
         rows={rows}
         rowKey={(row) => row.id}
         empty="No SMS in this period."
+        className="[&_table]:min-w-full [&_table]:table-fixed"
         columns={[
-          { id: 'name', header: 'Name', cell: (row) => row.name || '—' },
+          { id: 'name', header: 'Name', className: 'w-36', cell: (row) => row.name || '—' },
           {
             id: 'number',
             header: 'Number',
+            className: 'w-40',
             cell: (row) => <span className="font-mono text-xs">{row.address}</span>,
           },
           {
             id: 'text',
             header: 'Text',
-            className: 'max-w-xl whitespace-normal break-words',
-            cell: (row) => <span className="block max-w-xl whitespace-normal break-words">{row.body}</span>,
+            cell: (row) => (
+              <button
+                type="button"
+                onClick={() => setOpen(row)}
+                title="Show full message"
+                className="block w-full cursor-pointer truncate text-left text-sm text-foreground/90 hover:text-foreground"
+              >
+                {row.body.replace(/\s+/g, ' ').trim() || '(empty)'}
+              </button>
+            ),
           },
           {
             id: 'flag',
             header: 'Flag',
+            className: 'w-24',
             cell: (row) => (
               <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs ${FLAG_STYLES[row.flag]}`}>
                 {FLAG_LABELS[row.flag] ?? row.flag}
               </span>
             ),
           },
-          { id: 'received', header: 'Received at', cell: (row) => formatTimestamp(row.receivedAt) },
+          {
+            id: 'received',
+            header: 'Received at',
+            className: 'w-48',
+            cell: (row) => <span className="whitespace-nowrap">{formatTimestamp(row.receivedAt)}</span>,
+          },
         ]}
       />
+      {open ? (
+        <TextModal
+          title={open.name || open.address}
+          subtitle={formatTimestamp(open.receivedAt)}
+          text={open.body}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
     </div>
   )
 }
