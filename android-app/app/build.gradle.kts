@@ -11,8 +11,8 @@ android {
         applicationId = "com.samgent.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2611262
-        versionName = "1.261126.2"
+        versionCode = 2811261
+        versionName = "1.281126.1"
     }
 
     buildTypes {

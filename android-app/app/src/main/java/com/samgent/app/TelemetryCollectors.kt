@@ -129,20 +129,26 @@ object TelemetryCollectors {
             .put("recordedAt", nowIso())
     }
 
-    fun collectPublicIp(): JSONArray {
+    fun collectPublicIp(primary: () -> String? = { null }): JSONArray {
         val out = JSONArray()
-        val client = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
-            .build()
-        val req = Request.Builder().url("https://api.ipify.org").get().build()
-        client.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) return out
-            val ip = res.body?.string()?.trim().orEmpty()
-            if (ip.isBlank()) return out
-            out.put(JSONObject().put("ip", ip).put("recordedAt", nowIso()))
-        }
+        val ip = runCatching { primary() }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: ipifyLookup()
+            ?: return out
+        out.put(JSONObject().put("ip", ip).put("recordedAt", nowIso()))
         return out
+    }
+
+    private fun ipifyLookup(): String? {
+        val client = OkHttpClient.Builder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+        return runCatching {
+            val req = Request.Builder().url("https://api.ipify.org").get().build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) null else res.body?.string()?.trim()?.takeIf { it.isNotBlank() }
+            }
+        }.getOrNull()
     }
 
     data class WifiInfo(val ssid: String?, val rssi: Int?)

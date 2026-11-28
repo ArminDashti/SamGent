@@ -18,9 +18,15 @@ class SyncWorker(appContext: Context, params: WorkerParameters) : CoroutineWorke
         return try {
             val res = SyncEngine.run(applicationContext, prefs, forceAll = forceAll)
             if (!res.optBoolean("skipped", false)) {
+                val warnArr = res.optJSONArray("warnings")
+                val warn = if (warnArr == null || warnArr.length() == 0) {
+                    ""
+                } else {
+                    " (skipped " + (0 until warnArr.length()).joinToString(",") { warnArr.optString(it) } + ")"
+                }
                 prefs.lastSyncStatus =
                     "OK sms=${res.optInt("smsInserted")} " +
-                        "gps=${res.optInt("gpsInserted")} bat=${res.optInt("batteryInserted")} · ${System.currentTimeMillis()}"
+                        "gps=${res.optInt("gpsInserted")} bat=${res.optInt("batteryInserted")}$warn · ${System.currentTimeMillis()}"
             }
             // Schedule next only after success — REPLACE + Result.retry() cancels the retry.
             scheduleNext(applicationContext, prefs)
