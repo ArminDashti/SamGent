@@ -31,6 +31,7 @@ function migrate(db) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       username TEXT NOT NULL UNIQUE,
       password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'admin',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -124,6 +125,11 @@ function migrate(db) {
 
   db.exec('DROP INDEX IF EXISTS idx_calls_called')
   db.exec('DROP TABLE IF EXISTS call_logs')
+
+  const userCols = db.prepare(`PRAGMA table_info(users)`).all().map((c) => c.name)
+  if (!userCols.includes('role')) {
+    db.exec(`ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'`)
+  }
 
   const smsCols = db.prepare(`PRAGMA table_info(sms_messages)`).all().map((c) => c.name)
   if (!smsCols.includes('name')) {
@@ -282,7 +288,11 @@ export function seedAdmin(db, username, password) {
   const row = db.prepare('SELECT id FROM users WHERE username = ?').get(username)
   if (row) return
   const password_hash = bcrypt.hashSync(password, 10)
-  db.prepare('INSERT INTO users (username, password_hash) VALUES (?, ?)').run(username, password_hash)
+  db.prepare('INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)').run(
+    username,
+    password_hash,
+    'admin',
+  )
 }
 
 export function getAppSettings(db) {

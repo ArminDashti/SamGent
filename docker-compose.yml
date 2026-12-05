@@ -7,8 +7,8 @@ services:
       PORT: "3980"
       SQLITE_PATH: /data/samgent.db
       JWT_SECRET: samgent-dev-jwt-change-me
-      ADMIN_USERNAME: armin
-      ADMIN_PASSWORD: dopadopa123
+      ADMIN_USERNAME: admin@samgent.local
+      ADMIN_PASSWORD: admin@samgent.local
       CORS_ORIGIN: http://localhost:3981
     volumes:
       - samgent-sqlite:/data

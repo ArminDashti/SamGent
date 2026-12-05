@@ -7,7 +7,7 @@ import { api, setToken } from '@/lib/api'
 
 export function LoginPage() {
   const navigate = useNavigate()
-  const [username, setUsername] = useState('armin')
+  const [username, setUsername] = useState('admin@samgent.local')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)

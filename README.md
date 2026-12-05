@@ -18,7 +18,7 @@ docker compose up --build -d
 
 - API: http://localhost:3980/health  
 - WebUI: http://localhost:3981  
-- Login: `armin` / `dopadopa123`
+- Login: `admin@samgent.local` / `admin@samgent.local`
 
 SQLite lives in the Docker volume `samgent-sqlite` (`/data/samgent.db` in the API container).
 

@@ -48,7 +48,7 @@ export const INTERVAL_FIELDS: Array<{ key: keyof Omit<DeviceIntervals, 'updatedA
 
 export const api = {
   login: (username: string, password: string) =>
-    request<{ token: string; username: string }>('/v1/auth/login', {
+    request<{ token: string; username: string; role: string }>('/v1/auth/login', {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     }),

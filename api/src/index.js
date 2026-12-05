@@ -21,8 +21,8 @@ import { getProvider, putProvider, testProvider } from './provider.js'
 const PORT = Number(process.env.PORT || 3980)
 const SQLITE_PATH = process.env.SQLITE_PATH || './data/samgent.db'
 const JWT_SECRET = process.env.JWT_SECRET || 'samgent-dev-jwt-change-me'
-const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'armin'
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'dopadopa123'
+const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'admin@samgent.local'
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin@samgent.local'
 const CORS_ORIGIN = process.env.CORS_ORIGIN || true
 
 const db = openDb(SQLITE_PATH)
@@ -120,7 +120,7 @@ app.post('/v1/auth/login', async (request, reply) => {
     return reply.code(401).send({ error: 'invalid_credentials' })
   }
   const token = app.jwt.sign({ sub: user.id, username: user.username }, { expiresIn: '7d' })
-  return { token, username: user.username }
+  return { token, username: user.username, role: user.role }
 })
 
 app.get('/v1/devices', { preHandler: [app.authenticate] }, async () => {
